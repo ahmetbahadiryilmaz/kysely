@@ -46,6 +46,7 @@ import type { MergeResult } from './query-builder/merge-result.js'
 import type { SelectFrom } from './parser/select-from-parser.js'
 import type { DeleteFrom } from './parser/delete-from-parser.js'
 import type { UpdateTable } from './parser/update-parser.js'
+import type { InsertInto } from './parser/insert-parser.js'
 import type { MergeInto } from './parser/merge-into-parser.js'
 
 export class QueryCreator<DB> {
@@ -283,18 +284,38 @@ export class QueryCreator<DB> {
    *   .returning('id')
    *   .executeTakeFirstOrThrow()
    * ```
+   *
+   * The table can be aliased on dialects that support it, such as PostgreSQL
+   * and SQLite. This is useful for disambiguating references in an
+   * {@link InsertQueryBuilder.onConflict | onConflict} clause:
+   *
+   * ```ts
+   * await db
+   *   .insertInto('person as p')
+   *   .values({
+   *     first_name: 'Jennifer',
+   *     last_name: 'Aniston'
+   *   })
+   *   .execute()
+   * ```
+   *
+   * The generated SQL (PostgreSQL):
+   *
+   * ```sql
+   * insert into "person" as "p" ("first_name", "last_name") values ($1, $2)
+   * ```
    */
-  insertInto<T extends keyof DB & string>(
-    table: T,
-  ): InsertQueryBuilder<DB, T, InsertResult> {
+  insertInto<TE extends SimpleTableReference<DB>>(
+    table: TE,
+  ): InsertInto<DB, TE> {
     return new InsertQueryBuilder({
       queryId: createQueryId(),
       executor: this.#props.executor,
       queryNode: InsertQueryNode.create(
-        parseTable(table),
+        parseAliasedTable(table),
         this.#props.withNode,
       ),
-    })
+    }) as InsertInto<DB, TE>
   }
 
   /**

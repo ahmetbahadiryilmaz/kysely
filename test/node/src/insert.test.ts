@@ -148,6 +148,38 @@ for (const dialect of DIALECTS) {
       })
     })
 
+    if (sqlSpec === 'postgres' || sqlSpec === 'sqlite') {
+      it('should insert one row into an aliased table', async () => {
+        const query = ctx.db.insertInto('person as p').values({
+          first_name: 'Foo',
+          last_name: 'Barson',
+          gender: 'other',
+        })
+
+        testSql(query, dialect, {
+          postgres: {
+            sql: 'insert into "person" as "p" ("first_name", "last_name", "gender") values ($1, $2, $3)',
+            parameters: ['Foo', 'Barson', 'other'],
+          },
+          mysql: NOT_SUPPORTED,
+          mssql: NOT_SUPPORTED,
+          sqlite: {
+            sql: 'insert into "person" as "p" ("first_name", "last_name", "gender") values (?, ?, ?)',
+            parameters: ['Foo', 'Barson', 'other'],
+          },
+        })
+
+        const result = await query.executeTakeFirst()
+        expect(result).to.be.instanceOf(InsertResult)
+        expect(result.numInsertedOrUpdatedRows).to.equal(1n)
+
+        expect(await getNewestPerson(ctx.db)).to.eql({
+          first_name: 'Foo',
+          last_name: 'Barson',
+        })
+      })
+    }
+
     if (sqlSpec === 'postgres' || sqlSpec === 'mysql' || sqlSpec === 'sqlite') {
       it('should insert one row with expressions', async () => {
         const query = ctx.db.insertInto('person').values(({ selectFrom }) => ({
