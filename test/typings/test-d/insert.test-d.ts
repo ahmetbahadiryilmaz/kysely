@@ -77,8 +77,40 @@ async function testInsert(db: Kysely<Database>) {
 
   expectType<InsertResult>(r6)
 
+  // Insert into an aliased table
+  const r7 = await db.insertInto('person as p').values(person).execute()
+
+  expectType<InsertResult[]>(r7)
+
+  // Columns of an aliased table are still known
+  const r8 = await db
+    .insertInto('person as p')
+    .values({ first_name: 'fname', age: 10, gender: 'other' })
+    .executeTakeFirst()
+
+  expectType<InsertResult>(r8)
+
+  // The alias is usable as a reference
+  const r9 = await db
+    .insertInto('person as p')
+    .values(person)
+    .returning('p.first_name')
+    .executeTakeFirst()
+
+  expectType<{ first_name: string } | undefined>(r9)
+
   // Non-existent table
   expectError(db.insertInto('doesnt_exists'))
+
+  // Non-existent table with an alias
+  expectError(db.insertInto('doesnt_exists as d'))
+
+  // Non-existent column in an aliased table
+  expectError(
+    db
+      .insertInto('person as p')
+      .values({ first_name: 'Foo', not_column: 'foo' }),
+  )
 
   // Non-existent column
   expectError(
@@ -272,6 +304,49 @@ async function testOutput(db: Kysely<Database>) {
   // Wrong prefix
   expectError(db.insertInto('person').output('deleted.age').values(person))
   expectError(db.insertInto('person').outputAll('deleted').values(person))
+}
+
+async function testInsertIntoAliasedTable(db: Kysely<Database>) {
+  const person = {
+    first_name: 'Jennifer',
+    last_name: 'Aniston',
+    gender: 'other' as const,
+    age: 30,
+  }
+
+  // Should be able to alias the table being inserted into
+  const r1 = await db.insertInto('person as p').values(person).execute()
+
+  expectType<InsertResult[]>(r1)
+
+  // The columns still come from the aliased table's row type
+  expectError(db.insertInto('person as p').values({ not_a_column: 'foo' }))
+
+  // The alias should be usable to reference the target row in `onConflict`
+  const r2 = await db
+    .insertInto('person as p')
+    .values(person)
+    .onConflict((oc) =>
+      oc.column('id').doUpdateSet({
+        first_name: (eb) => eb.ref('excluded.first_name'),
+        last_name: (eb) => eb.ref('p.last_name'),
+      }),
+    )
+    .executeTakeFirst()
+
+  expectType<InsertResult>(r2)
+
+  // `returning` should work through the alias
+  const r3 = await db
+    .insertInto('person as p')
+    .values(person)
+    .returning('p.first_name')
+    .executeTakeFirstOrThrow()
+
+  expectType<{ first_name: string }>(r3)
+
+  // Aliasing a table that doesn't exist should not compile
+  expectError(db.insertInto('doesnt_exist as d').values(person))
 }
 
 function testInsertable() {
